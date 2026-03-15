@@ -134,10 +134,11 @@ builder.Services.AddSwaggerGen(options =>
 
 var app = builder.Build();
 
-// Demo/development only: auto-apply pending migrations on startup.
+// Auto-apply pending migrations in development only.
 // In production, run migrations as a separate deployment step for safer rollouts.
-using (var scope = app.Services.CreateScope())
+if (app.Environment.IsDevelopment())
 {
+    using var scope = app.Services.CreateScope();
     var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
     db.Database.Migrate();
 }
