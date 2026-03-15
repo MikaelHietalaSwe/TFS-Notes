@@ -1,0 +1,83 @@
+# Development/demo only: uses default passwords and Development environment.
+# In production, use proper secrets management and set ASPNETCORE_ENVIRONMENT=Production.
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: tfs-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-postgres}"
+      POSTGRES_DB: tfs
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: tfs-ollama
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama-data:/root/.ollama
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # One-shot container that pulls the llama3 model into Ollama on first run.
+  # The model is persisted in the ollama-data volume so this is fast after the first time.
+  ollama-init:
+    image: ollama/ollama:latest
+    container_name: tfs-ollama-init
+    entrypoint:
+      [
+        "sh",
+        "-c",
+        "until ollama list 2>/dev/null; do sleep 2; done && ollama pull llama3",
+      ]
+    environment:
+      OLLAMA_HOST: "ollama:11434"
+    depends_on:
+      ollama:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ./TFS.Api
+      dockerfile: Dockerfile
+    container_name: tfs-api
+    ports:
+      - "5000:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ConnectionStrings__DefaultConnection: "Host=postgres;Port=5432;Database=tfs;Username=postgres;Password=${POSTGRES_PASSWORD:-postgres}"
+      Ollama__BaseUrl: "http://ollama:11434"
+      Ollama__Model: "llama3"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./tfs-frontend
+      dockerfile: Dockerfile
+    container_name: tfs-frontend
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres-data:
+  ollama-data:
